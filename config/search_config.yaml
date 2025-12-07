@@ -1,0 +1,163 @@
+project:
+  name: neural-rank
+  version: "1.0.0"
+  description: "NeuralRank — Intelligent Search & Ranking Engine"
+
+indexing:
+  inverted_index:
+    mode: memory_mapped
+    path: /data/index/inverted
+    segment_size: 1000000
+    merge_policy: tiered
+    compression: zstd
+    tokenizer: standard
+    stopwords_filter: true
+    stemmer: porter
+
+  vector_index:
+    type: faiss
+    dimension: 384
+    metric: ip
+    index_type: IVF4096,PQ64
+    nprobe: 128
+    train_sample_size: 5000000
+    path: /data/index/vectors
+    use_gpu: true
+
+  doc_store:
+    type: rocksdb
+    path: /data/index/docs
+    cache_size_mb: 1024
+
+retrieval:
+  bm25:
+    k1: 1.2
+    b: 0.75
+    field_weights:
+      title: 3.0
+      body: 1.0
+      keywords: 2.0
+
+  ann:
+    top_k: 1000
+    nprobe: 128
+    ef_search: 256
+    index_refresh_interval_minutes: 60
+
+  hybrid:
+    strategy: rrf
+    rrf_k: 60
+    bm25_weight: 0.3
+    vector_weight: 0.7
+    top_k_final: 200
+
+ranking:
+  ltr:
+    model_type: lightgbm
+    objective: lambdarank
+    metric: ndcg
+    ndcg_eval_at: [5, 10, 20]
+    num_leaves: 127
+    learning_rate: 0.05
+    n_estimators: 1000
+    early_stopping_rounds: 50
+
+  reranking:
+    model: cross-encoder
+    model_name: cross-encoder/ms-marco-MiniLM-L6-v2
+    batch_size: 32
+    max_seq_length: 256
+    top_k_rerank: 50
+    use_gpu: true
+
+  features:
+    groups:
+      - relevance:
+          - bm25_score
+          - vector_similarity
+          - semantic_similarity
+          - tfidf_cosine
+      - query_doc:
+          - query_length
+          - doc_length
+          - title_match_ratio
+          - body_match_ratio
+          - exact_match
+      - popularity:
+          - click_count
+          - impression_count
+          - ctr_7d
+          - ctr_30d
+      - freshness:
+          - doc_age_hours
+          - last_updated_hours
+          - freshness_score
+      - user_signals:
+          - user_click_rate
+          - user_dwell_time_avg
+          - user_previous_clicks
+      - contextual:
+          - hour_of_day
+          - day_of_week
+          - device_type
+          - location_score
+
+query:
+  understanding:
+    intent_classifier:
+      enabled: true
+      model: zero_shot_classifier
+      labels: [navigational, informational, transactional, commercial]
+    entity_extraction:
+      enabled: true
+      use_spacy: true
+
+  processing:
+    tokenizer: whitespace
+    lowercase: true
+    remove_stopwords: true
+    spellcheck: true
+    synonym_expansion: true
+    query_expansion:
+      enabled: true
+      method: embedding_similarity
+      top_k: 5
+
+serving:
+  host: 0.0.0.0
+  port: 8080
+  workers: 4
+  max_query_length: 256
+  max_results: 100
+  default_top_k: 10
+
+caching:
+  type: redis
+  host: redis-master
+  port: 6379
+  ttl_seconds: 300
+  max_size_mb: 512
+  cache_result: true
+  cache_embeddings: true
+
+evaluation:
+  metrics:
+    - ndcg@5
+    - ndcg@10
+    - ndcg@20
+    - map@10
+    - map@20
+    - recall@10
+    - recall@50
+    - precision@5
+    - precision@10
+    - mrr@10
+
+training:
+  test_split: 0.2
+  val_split: 0.1
+  random_state: 42
+  cv_folds: 5
+  experiment_tracking:
+    backend: mlflow
+    tracking_uri: http://mlflow:5000
