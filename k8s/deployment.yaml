@@ -1,0 +1,92 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: neural-rank
+  namespace: search
+  labels:
+    app: neural-rank
+    component: api
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: neural-rank
+  template:
+    metadata:
+      labels:
+        app: neural-rank
+        component: api
+    spec:
+      containers:
+      - name: neuralrank-api
+        image: neuralrank:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 8000
+          protocol: TCP
+        env:
+        - name: REDIS_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: neuralrank-config
+              key: redis_host
+        - name: REDIS_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: neuralrank-config
+              key: redis_port
+        - name: LOG_LEVEL
+          valueFrom:
+            configMapKeyRef:
+              name: neuralrank-config
+              key: log_level
+        resources:
+          requests:
+            memory: "2Gi"
+            cpu: "1"
+          limits:
+            memory: "4Gi"
+            cpu: "2"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 15
+          timeoutSeconds: 5
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 3
+        volumeMounts:
+        - name: model-volume
+          mountPath: /app/models
+      volumes:
+      - name: model-volume
+        persistentVolumeClaim:
+          claimName: neuralrank-models-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: neural-rank
+  namespace: search
+  labels:
+    app: neural-rank
+spec:
+  type: ClusterIP
+  ports:
+  - port: 8000
+    targetPort: 8000
+    protocol: TCP
+    name: http
+  selector:
+    app: neural-rank

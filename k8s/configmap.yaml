@@ -1,0 +1,93 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: neuralrank-config
+  namespace: search
+data:
+  redis_host: "redis-master.search.svc.cluster.local"
+  redis_port: "6379"
+  log_level: "INFO"
+  cache_ttl_seconds: "300"
+  top_k_default: "10"
+  rerank_default: "true"
+  search_type_default: "hybrid"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: neural-rank-pipeline-config
+  namespace: search
+data:
+  search_config.yaml: |
+    indexing:
+      inverted_index:
+        stopwords_filter: true
+        stemmer: snowball
+        ngram_range: [1, 2]
+      vector_index:
+        dim: 768
+        index_type: IVF_PQ
+        nlist: 4096
+        nprobe: 100
+    retrieval:
+      bm25:
+        k1: 1.5
+        b: 0.75
+        field_weights:
+          title: 3.0
+          body: 1.0
+          keywords: 2.0
+      ann:
+        ef_search: 200
+        metric: cosine
+      hybrid:
+        weights: [0.3, 0.7]
+        rrf_k: 60
+    ranking:
+      ltr:
+        model_type: lambdarank
+        num_leaves: 64
+        learning_rate: 0.05
+        n_estimators: 500
+        early_stopping_rounds: 50
+      reranking:
+        model: cross-encoder
+        model_name: cross-encoder/ms-marco-MiniLM-L-6-v2
+        max_length: 256
+        batch_size: 8
+      features:
+        - bm25_score
+        - vector_similarity
+        - title_match
+        - query_coverage
+        - document_length
+        - page_rank
+        - freshness
+        - click_through_rate
+    query:
+      understanding:
+        intent_classifier:
+          model: keyword
+          labels: [navigational, informational, transactional]
+        entity_extraction:
+          use_spacy: false
+        expansion:
+          use_embeddings: true
+          model: sentence-transformers/all-MiniLM-L6-v2
+          top_k: 3
+    caching:
+      type: redis
+      ttl_seconds: 300
+      cache_result: true
+      cache_embeddings: true
+      max_size_mb: 512
+    evaluation:
+      metrics:
+        - ndcg@1
+        - ndcg@3
+        - ndcg@5
+        - ndcg@10
+        - map@5
+        - map@10
+        - recall@10
+        - mrr@10
